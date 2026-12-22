@@ -1,0 +1,6 @@
+{
+  "name": "AROON ROASTERY — Specialty Coffee & Craft Roastery",
+  "description": "เว็บขายกาแฟและเมล็ดกาแฟคั่วสด AROON ROASTERY พร้อมระบบสมาชิก Gmail สั่งซื้อชำระผ่าน QR Code แจ้งเตือนเสียงอัตโนมัติ และระบบจัดการร้านครบวงจร",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
