@@ -112,8 +112,11 @@ export interface Order {
   total: number;
   paymentSlipUrl?: string;
   paymentPaidAt: string;
+  orderSource?: 'web' | 'qr_scan';
+  tableCode?: string;
   status: OrderStatus;
   alertTriggeredAt?: string;
+  servedAt?: string;
   receivedAt?: string;
   satisfactionScore?: number; // 0 - 10
   satisfactionComment?: string;

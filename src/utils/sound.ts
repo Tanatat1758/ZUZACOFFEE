@@ -56,3 +56,50 @@ export function playOrderReadyChime(mode: 'pickup' | 'delivery', orderNumber: st
     // Ignore speech synthesis errors gracefully
   }
 }
+
+export function playNewOrderAlert(orderNumber: string, tableCode?: string): void {
+  if (typeof window === 'undefined') return;
+
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const notes = [659.25, 880, 1174.66];
+
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+        gain.gain.exponentialRampToValueAtTime(0.16, now + idx * 0.11 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.45);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.11);
+        osc.stop(now + idx * 0.11 + 0.5);
+      });
+    }
+  } catch {
+    // Ignore autoplay restrictions
+  }
+
+  try {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const tableNote = tableCode ? ` จาก${tableCode}` : '';
+      const message = `มีออร์เดอร์ใหม่หมายเลข ${orderNumber}${tableNote} ชำระเงินแล้วค่ะ`;
+      const utterance = new SpeechSynthesisUtterance(message);
+      utterance.lang = 'th-TH';
+      utterance.rate = 1.02;
+      utterance.volume = 0.85;
+      window.speechSynthesis.speak(utterance);
+    }
+  } catch {
+    // Ignore speech synthesis errors
+  }
+}

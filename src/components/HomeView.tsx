@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Clock, Mail, MapPin, Phone, Star, X } from 'lucide-react';
+import { ArrowRight, Clock, Mail, MapPin, Phone, QrCode, Star, X } from 'lucide-react';
 import type {
   AppView,
   AtmospherePhoto,
@@ -21,6 +21,7 @@ interface HomeViewProps {
   reducedMotion: boolean;
   onNavigate: (view: AppView) => void;
   onOpenAuth: () => void;
+  onOpenQrModal: () => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -32,6 +33,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   reducedMotion,
   onNavigate,
   onOpenAuth,
+  onOpenQrModal,
 }) => {
   const [lightboxPhoto, setLightboxPhoto] = useState<AtmospherePhoto | null>(null);
   const satStats = calculateSatisfactionStats(satisfactionRatings);
@@ -78,6 +80,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       >
                         เลือกซื้อเมล็ดกาแฟ
                       </button>
+                      <button
+                        type="button"
+                        onClick={onOpenQrModal}
+                        className="h-12 px-5 rounded-lg border border-[#B4632A]/40 bg-[#FAF9F6] text-[#B4632A] text-sm font-medium hover:bg-[#B4632A] hover:text-white transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                      >
+                        <QrCode className="w-4 h-4" />
+                        <span>สแกน QR สั่งกาแฟ</span>
+                      </button>
                     </>
                   ) : (
                     <>
@@ -88,6 +98,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       >
                         <span>เข้าสู่ระบบด้วย Gmail เพื่อสั่งซื้อ</span>
                         <ArrowRight className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onOpenQrModal}
+                        className="h-12 px-5 rounded-lg border border-[#B4632A]/40 bg-[#FAF9F6] text-[#B4632A] text-sm font-medium hover:bg-[#B4632A] hover:text-white transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+                      >
+                        <QrCode className="w-4 h-4" />
+                        <span>สแกน QR สั่งกาแฟ</span>
                       </button>
                       <a
                         href="#atmosphere-gallery"
@@ -332,11 +350,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   </li>
                   <li className="flex gap-3">
                     <span className="font-semibold text-[#D89A6A] tabular-nums">02.</span>
-                    <span>เลือกสั่งเมนูกาแฟสดหรือเมล็ดกาแฟคั่ว แล้วชำระเงินผ่าน QR Code ทันที</span>
+                    <span>เลือกสั่งเมนูกาแฟสดหรือสแกน QR ประจำโต๊ะ แล้วชำระเงินพร้อมแนบสลิป</span>
                   </li>
                   <li className="flex gap-3">
                     <span className="font-semibold text-[#D89A6A] tabular-nums">03.</span>
-                    <span>ยืนยันออร์เดอร์เพื่อรับหมายเลขออร์เดอร์ และส่งตรงไปยังเคาน์เตอร์บาริสต้า</span>
+                    <span>คำสั่งซื้อวิ่งตรงไปยังคนทำกาแฟทันที เพื่อชงตามออร์เดอร์และเสิร์ฟ</span>
                   </li>
                   <li className="flex gap-3">
                     <span className="font-semibold text-[#D89A6A] tabular-nums">04.</span>

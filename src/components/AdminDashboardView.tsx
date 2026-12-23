@@ -37,6 +37,7 @@ import {
 } from '../utils/coffeeLogic';
 import { ImageUploadField } from './ImageUploadField';
 import { SafeImage } from './SafeImage';
+import { SalesDashboardView } from './SalesDashboardView';
 
 interface AdminDashboardViewProps {
   shopInfo: ShopInfo;
@@ -62,7 +63,7 @@ interface AdminDashboardViewProps {
   onDeleteOrder: (orderId: string) => void;
 }
 
-type AdminTab = 'shop' | 'coffee' | 'beans' | 'users' | 'orders' | 'supabase';
+type AdminTab = 'dashboard' | 'shop' | 'coffee' | 'beans' | 'users' | 'orders' | 'supabase';
 
 const COFFEE_CATEGORIES: CoffeeCategory[] = ['Signature', 'Espresso', 'Slow Bar', 'Non-Coffee'];
 const ROAST_LEVELS: RoastLevel[] = [
@@ -103,7 +104,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   onUpdateOrderStatus,
   onDeleteOrder,
 }) => {
-  const [activeTab, setActiveTab] = useState<AdminTab>('coffee');
+  const [activeTab, setActiveTab] = useState<AdminTab>('dashboard');
   const [toast, setToast] = useState<string | null>(null);
 
   // Shop info form state
@@ -202,6 +203,7 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
   const satStats = calculateSatisfactionStats(satisfactionRatings);
 
   const tabs: { id: AdminTab; label: string }[] = [
+    { id: 'dashboard', label: 'แดชบอร์ดยอดขาย' },
     { id: 'coffee', label: `เมนูกาแฟ (${coffeeMenu.length})` },
     { id: 'beans', label: `เมล็ดกาแฟ (${coffeeBeans.length})` },
     { id: 'shop', label: 'บรรยากาศ รีวิว & ร้าน' },
@@ -257,6 +259,9 @@ export const AdminDashboardView: React.FC<AdminDashboardViewProps> = ({
             </button>
           ))}
         </div>
+
+        {/* TAB: SALES DASHBOARD (DAILY / MONTHLY / YEARLY) */}
+        {activeTab === 'dashboard' && <SalesDashboardView orders={orders} />}
 
         {/* TAB: COFFEE MENU CRUD */}
         {activeTab === 'coffee' && (

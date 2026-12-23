@@ -2,13 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { AuthModal } from './components/AuthModal';
 import { BeansMenuView } from './components/BeansMenuView';
-import { CartCheckoutDrawer } from './components/CartCheckoutDrawer';
+import { CartCheckoutDrawer, type QrOrderContext } from './components/CartCheckoutDrawer';
 import { CoffeeMascot } from './components/CoffeeMascot';
 import { CoffeeMenuView } from './components/CoffeeMenuView';
 import { HomeView } from './components/HomeView';
 import { Navbar } from './components/Navbar';
 import { OpeningSplash } from './components/OpeningSplash';
 import { OrdersView } from './components/OrdersView';
+import { QR_TABLE_PRESETS, QrOrderModal } from './components/QrOrderModal';
 import { SatisfactionModal } from './components/SatisfactionModal';
 import { StaffQueueView } from './components/StaffQueueView';
 import {
@@ -46,7 +47,7 @@ import type {
   UserAccount,
 } from './types/coffee';
 import { calculateCartSummary, generateOrderNumber } from './utils/coffeeLogic';
-import { playOrderReadyChime } from './utils/sound';
+import { playNewOrderAlert, playOrderReadyChime } from './utils/sound';
 
 export function App() {
   const [state, setState] = useState<AppPersistedState>(() => loadLocalState());
@@ -54,6 +55,11 @@ export function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrOrderContext, setQrOrderContext] = useState<QrOrderContext>({
+    orderSource: 'web',
+    tableCode: undefined,
+  });
   const [satisfactionOrder, setSatisfactionOrder] = useState<Order | null>(null);
   const [mascotNote, setMascotNote] = useState<string | undefined>(undefined);
   const [splashDone, setSplashDone] = useState(false);
@@ -77,6 +83,26 @@ export function App() {
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Detect ?qr= or ?table= URL parameter when a customer scans a table QR code
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const qrParam = params.get('qr') || params.get('table');
+    if (!qrParam) return;
+    const preset = QR_TABLE_PRESETS.find(
+      (t) => t.slug.toLowerCase() === qrParam.toLowerCase()
+    );
+    const tableCode = preset ? preset.code : qrParam;
+    setQrOrderContext({ orderSource: 'qr_scan', tableCode });
+    setMascotNote(`สแกน QR สำเร็จ! กำลังสั่งกาแฟสำหรับ ${tableCode} ครับ`);
+    if (state.currentUserId) {
+      setActiveView('coffee');
+    } else {
+      setAuthOpen(true);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -203,12 +229,14 @@ export function App() {
     setCart((prev) => prev.filter((c) => c.id !== cartItemId));
   };
 
-  // Checkout QR Payment -> Return to Orders Menu to Confirm Order
+  // Checkout QR Payment + Slip -> Flows directly to Barista Queue (confirmed) with incoming alert chime
   const handleCompleteQrPayment = (payload: {
     fulfillmentType: FulfillmentType;
     deliveryAddress?: string;
     deliveryPhone?: string;
-    paymentSlipUrl?: string;
+    paymentSlipUrl: string;
+    orderSource: 'web' | 'qr_scan';
+    tableCode?: string;
   }) => {
     if (!currentUser || cart.length === 0) return;
     const summary = calculateCartSummary(cart, payload.fulfillmentType);
@@ -230,15 +258,33 @@ export function App() {
       total: summary.total,
       paymentSlipUrl: payload.paymentSlipUrl,
       paymentPaidAt: now,
-      status: 'pending_payment',
+      status: 'confirmed',
+      orderSource: payload.orderSource,
+      tableCode: payload.tableCode,
       createdAt: now,
     };
 
     setState((prev) => ({ ...prev, orders: [newOrder, ...prev.orders] }));
     void syncOrderUpsert(newOrder);
+    playNewOrderAlert(nextOrderNumber, payload.tableCode);
     setCart([]);
     setActiveView('orders');
-    showMascotTip('ชำระผ่าน QR แล้ว! กดยืนยันออร์เดอร์ในหน้านี้เพื่อส่งให้บาริสต้าได้เลยครับ');
+    showMascotTip(
+      payload.tableCode
+        ? `ชำระเงินพร้อมสลิปแล้ว! ส่งออร์เดอร์ ${nextOrderNumber} (${payload.tableCode}) ให้บาริสต้าทันทีครับ`
+        : `ชำระเงินพร้อมสลิปแล้ว! ส่งออร์เดอร์ ${nextOrderNumber} ให้บาริสต้าทันทีครับ`
+    );
+  };
+
+  const handleSelectQrTable = (tableCode: string) => {
+    setQrOrderContext({ orderSource: 'qr_scan', tableCode });
+    setQrModalOpen(false);
+    showMascotTip(`พร้อมรับออร์เดอร์จาก ${tableCode} แล้วครับ! เลือกเมนูกาแฟได้เลย`);
+    if (currentUser) {
+      setActiveView('coffee');
+    } else {
+      setAuthOpen(true);
+    }
   };
 
   // Step 2 & 3: Customer confirms order -> issues Order Number & sends to Staff
@@ -275,6 +321,7 @@ export function App() {
             nextStatus === 'ready_pickup' || nextStatus === 'out_for_delivery'
               ? now
               : ord.alertTriggeredAt,
+          servedAt: nextStatus === 'completed' ? now : ord.servedAt,
         };
         return updatedOrder;
       });
@@ -287,11 +334,13 @@ export function App() {
         playOrderReadyChime(updatedOrder.fulfillmentType, updatedOrder.orderNumber);
         showMascotTip(
           nextStatus === 'ready_pickup'
-            ? `ติ๊งหน่อง! ออร์เดอร์ ${updatedOrder.orderNumber} พร้อมรับที่หน้าร้านแล้วครับ`
+            ? `ติ๊งหน่อง! ออร์เดอร์ ${updatedOrder.orderNumber} พร้อมเสิร์ฟแล้วครับ`
             : `ติ๊งหน่อง! ออร์เดอร์ ${updatedOrder.orderNumber} กำลังจัดส่งถึงคุณแล้วครับ`
         );
       } else if (nextStatus === 'preparing') {
         showMascotTip(`บาริสต้ากำลังชงออร์เดอร์ ${updatedOrder.orderNumber} อย่างตั้งใจครับ`);
+      } else if (nextStatus === 'completed') {
+        showMascotTip(`เสิร์ฟออร์เดอร์ ${updatedOrder.orderNumber} เรียบร้อยแล้วครับ!`);
       }
     }
   };
@@ -497,6 +546,7 @@ export function App() {
             reducedMotion={reducedMotion}
             onNavigate={setActiveView}
             onOpenAuth={() => setAuthOpen(true)}
+            onOpenQrModal={() => setQrModalOpen(true)}
           />
         )}
 
@@ -507,6 +557,8 @@ export function App() {
             reducedMotion={reducedMotion}
             onOpenAuth={() => setAuthOpen(true)}
             onAddToCart={handleAddCoffeeToCart}
+            activeTableCode={qrOrderContext.tableCode}
+            onOpenQrModal={() => setQrModalOpen(true)}
           />
         )}
 
@@ -517,6 +569,8 @@ export function App() {
             reducedMotion={reducedMotion}
             onOpenAuth={() => setAuthOpen(true)}
             onAddToCart={handleAddBeanToCart}
+            activeTableCode={qrOrderContext.tableCode}
+            onOpenQrModal={() => setQrModalOpen(true)}
           />
         )}
 
@@ -615,10 +669,20 @@ export function App() {
         isOpen={cartOpen}
         items={cart}
         shopInfo={state.shopInfo}
+        orderContext={qrOrderContext}
+        onSetOrderContext={setQrOrderContext}
         onClose={() => setCartOpen(false)}
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}
         onCompleteQrPayment={handleCompleteQrPayment}
+      />
+
+      <QrOrderModal
+        isOpen={qrModalOpen}
+        shopName={state.shopInfo.name}
+        activeTableCode={qrOrderContext.tableCode}
+        onClose={() => setQrModalOpen(false)}
+        onSelectQrTable={handleSelectQrTable}
       />
 
       <SatisfactionModal

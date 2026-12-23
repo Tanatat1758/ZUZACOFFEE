@@ -157,7 +157,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                           {order.fulfillmentType === 'pickup' ? (
                             <>
                               <Store className="w-3.5 h-3.5" />
-                              รับที่ร้าน
+                              {order.tableCode
+                                ? `สแกน QR · ${order.tableCode}`
+                                : 'รับที่ร้าน'}
                             </>
                           ) : (
                             <>
@@ -174,7 +176,9 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                       <p className="text-lg font-semibold text-[#181411] tabular-nums">
                         {formatBaht(order.total)}
                       </p>
-                      <p className="text-xs text-[#8A7F74]">ชำระเงินผ่าน QR Code แล้ว</p>
+                      <p className="text-xs text-[#8A7F74]">
+                        {order.paymentSlipUrl ? 'แนบสลิปและชำระเงินแล้ว' : 'ชำระเงินผ่าน QR Code แล้ว'}
+                      </p>
                     </div>
                   </div>
 
@@ -247,7 +251,8 @@ export const OrdersView: React.FC<OrdersViewProps> = ({
                     {(order.status === 'confirmed' || order.status === 'preparing') && (
                       <p className="text-xs text-[#5C534A]">
                         หมายเลขออร์เดอร์ <strong className="text-[#181411]">{order.orderNumber}</strong>{' '}
-                        ถูกส่งไปยังหน้าจอพนักงานแล้ว ระบบจะส่งเสียงแจ้งเตือนอัตโนมัติเมื่อผลิตเสร็จ
+                        {order.tableCode ? `(${order.tableCode}) ` : ''}
+                        ส่งตรงไปยังคนทำกาแฟเรียบร้อยแล้ว ระบบจะส่งเสียงแจ้งเตือนทันทีเมื่อพร้อมเสิร์ฟ
                       </p>
                     )}
 

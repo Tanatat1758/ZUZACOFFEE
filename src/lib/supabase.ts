@@ -198,8 +198,11 @@ create table if not exists public.orders (
   total numeric not null,
   payment_slip_url text,
   payment_paid_at timestamptz,
+  order_source text default 'web',
+  table_code text,
   status text not null,
   alert_triggered_at timestamptz,
+  served_at timestamptz,
   received_at timestamptz,
   satisfaction_score int check (satisfaction_score between 0 and 10),
   satisfaction_comment text,
@@ -217,7 +220,44 @@ create table if not exists public.satisfaction_ratings (
   created_at timestamptz default now()
 );
 
--- สร้าง Storage Bucket สำหรับอัปโหลดรูปภาพผ่านหน้า Admin
+-- Views สำหรับสรุปรายงานยอดขาย ประจำวัน / เดือน / ปี ในฐานข้อมูล Supabase
+create or replace view public.sales_daily_summary as
+select
+  date_trunc('day', created_at)::date as sale_date,
+  count(*) as order_count,
+  sum(total) as total_revenue,
+  round(avg(total), 2) as avg_order_value,
+  count(*) filter (where order_source = 'qr_scan') as qr_scan_orders
+from public.orders
+where status <> 'pending_payment'
+group by 1
+order by 1 desc;
+
+create or replace view public.sales_monthly_summary as
+select
+  date_trunc('month', created_at)::date as sale_month,
+  count(*) as order_count,
+  sum(total) as total_revenue,
+  round(avg(total), 2) as avg_order_value,
+  count(*) filter (where order_source = 'qr_scan') as qr_scan_orders
+from public.orders
+where status <> 'pending_payment'
+group by 1
+order by 1 desc;
+
+create or replace view public.sales_yearly_summary as
+select
+  extract(year from created_at)::int as sale_year,
+  count(*) as order_count,
+  sum(total) as total_revenue,
+  round(avg(total), 2) as avg_order_value,
+  count(*) filter (where order_source = 'qr_scan') as qr_scan_orders
+from public.orders
+where status <> 'pending_payment'
+group by 1
+order by 1 desc;
+
+-- สร้าง Storage Bucket สำหรับอัปโหลดรูปภาพและสลิปโอนเงิน
 insert into storage.buckets (id, name, public)
 values ('coffee-images', 'coffee-images', true)
 on conflict (id) do nothing;

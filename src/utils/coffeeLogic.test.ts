@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildSalesReport,
   calculateCartSummary,
   calculateSatisfactionStats,
   canTransitionOrder,
   DELIVERY_FEE_THB,
   formatBaht,
+  formatSalesReportCsv,
   FREE_DELIVERY_THRESHOLD_THB,
   generateOrderNumber,
   getNextStaffStatus,
@@ -13,7 +15,7 @@ import {
   validatePassword,
   validateSatisfactionScore,
 } from './coffeeLogic';
-import type { CartItem, SatisfactionRating } from '../types/coffee';
+import type { CartItem, Order, SatisfactionRating } from '../types/coffee';
 
 test('isValidGmail accepts valid @gmail.com addresses and rejects others', () => {
   assert.equal(isValidGmail('zuzacoffee@gmail.com'), true);
@@ -79,6 +81,8 @@ test('order state machine transitions match pickup and delivery business rules',
   assert.equal(getNextStaffStatus('confirmed', 'pickup'), 'preparing');
   assert.equal(getNextStaffStatus('preparing', 'pickup'), 'ready_pickup');
   assert.equal(getNextStaffStatus('preparing', 'delivery'), 'out_for_delivery');
+  assert.equal(getNextStaffStatus('ready_pickup', 'pickup'), 'completed');
+  assert.equal(getNextStaffStatus('out_for_delivery', 'delivery'), 'completed');
   assert.equal(getNextStaffStatus('completed', 'delivery'), null);
 });
 
@@ -139,4 +143,88 @@ test('satisfaction 0-10 validation and aggregate stats calculation', () => {
 test('formatBaht renders Thai Baht currency cleanly', () => {
   assert.equal(formatBaht(145), '฿145');
   assert.equal(formatBaht(1250), '฿1,250');
+});
+
+test('buildSalesReport aggregates daily, monthly, and yearly sales accurately', () => {
+  const orders: Order[] = [
+    {
+      id: 'o-1',
+      orderNumber: 'ZUZA-2001',
+      userId: 'u1',
+      customerEmail: 'a@gmail.com',
+      customerName: 'A',
+      items: [
+        { id: 'i1', productId: 'cof-1', type: 'coffee', name: 'Dirty', price: 150, quantity: 2, imageUrl: '' },
+      ],
+      fulfillmentType: 'pickup',
+      orderSource: 'qr_scan',
+      tableCode: 'โต๊ะ 01',
+      subtotal: 300,
+      deliveryFee: 0,
+      total: 300,
+      paymentPaidAt: '2026-12-22T09:15:00.000Z',
+      status: 'confirmed',
+      createdAt: '2026-12-22T09:15:00.000Z',
+    },
+    {
+      id: 'o-2',
+      orderNumber: 'ZUZA-2002',
+      userId: 'u1',
+      customerEmail: 'b@gmail.com',
+      customerName: 'B',
+      items: [
+        { id: 'i2', productId: 'bean-1', type: 'bean', name: 'Ethiopia', price: 400, quantity: 1, imageUrl: '' },
+      ],
+      fulfillmentType: 'pickup',
+      orderSource: 'web',
+      subtotal: 400,
+      deliveryFee: 0,
+      total: 400,
+      paymentPaidAt: '2026-12-10T10:00:00.000Z',
+      status: 'completed',
+      createdAt: '2026-12-10T10:00:00.000Z',
+    },
+    {
+      id: 'o-3',
+      orderNumber: 'ZUZA-2003',
+      userId: 'u1',
+      customerEmail: 'c@gmail.com',
+      customerName: 'C',
+      items: [
+        { id: 'i3', productId: 'cof-1', type: 'coffee', name: 'Dirty', price: 150, quantity: 1, imageUrl: '' },
+      ],
+      fulfillmentType: 'delivery',
+      subtotal: 150,
+      deliveryFee: 35,
+      total: 185,
+      paymentPaidAt: '2026-11-05T14:00:00.000Z',
+      status: 'completed',
+      createdAt: '2026-11-05T14:00:00.000Z',
+    },
+  ];
+
+  const daily = buildSalesReport(orders, 'daily', '2026-12-22');
+  assert.equal(daily.orderCount, 1);
+  assert.equal(daily.totalRevenue, 300);
+  assert.equal(daily.itemsSold, 2);
+  assert.equal(daily.qrScanOrders, 1);
+  assert.equal(daily.coffeeRevenue, 300);
+  assert.equal(daily.beanRevenue, 0);
+
+  const monthly = buildSalesReport(orders, 'monthly', '2026-12-22');
+  assert.equal(monthly.orderCount, 2);
+  assert.equal(monthly.totalRevenue, 700);
+  assert.equal(monthly.coffeeRevenue, 300);
+  assert.equal(monthly.beanRevenue, 400);
+
+  const yearly = buildSalesReport(orders, 'yearly', '2026-12-22');
+  assert.equal(yearly.orderCount, 3);
+  assert.equal(yearly.totalRevenue, 885);
+  assert.equal(yearly.topProducts[0].productId, 'cof-1');
+  assert.equal(yearly.topProducts[0].revenue, 450);
+  assert.equal(yearly.chartSeries.length, 12);
+
+  const csv = formatSalesReportCsv(daily.orders);
+  assert.ok(csv.includes('ZUZA-2001'));
+  assert.ok(csv.includes('QR Scan'));
 });

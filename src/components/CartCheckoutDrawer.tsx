@@ -1,14 +1,32 @@
 import React, { useState } from 'react';
-import { ArrowRight, Minus, Plus, QrCode, Store, Trash2, Truck, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Minus,
+  Plus,
+  QrCode,
+  Store,
+  Trash2,
+  Truck,
+  X,
+} from 'lucide-react';
 import type { CartItem, FulfillmentType, ShopInfo } from '../types/coffee';
 import { calculateCartSummary, formatBaht } from '../utils/coffeeLogic';
+import { DeterministicQrSvg } from './DeterministicQrSvg';
 import { ImageUploadField } from './ImageUploadField';
+import { QR_TABLE_PRESETS } from './QrOrderModal';
 import { SafeImage } from './SafeImage';
+
+export interface QrOrderContext {
+  orderSource: 'web' | 'qr_scan';
+  tableCode?: string;
+}
 
 interface CartCheckoutDrawerProps {
   isOpen: boolean;
   items: CartItem[];
   shopInfo: ShopInfo;
+  orderContext?: QrOrderContext;
+  onSetOrderContext?: (ctx: QrOrderContext) => void;
   onClose: () => void;
   onUpdateQty: (cartItemId: string, delta: number) => void;
   onRemoveItem: (cartItemId: string) => void;
@@ -16,61 +34,18 @@ interface CartCheckoutDrawerProps {
     fulfillmentType: FulfillmentType;
     deliveryAddress?: string;
     deliveryPhone?: string;
-    paymentSlipUrl?: string;
+    paymentSlipUrl: string;
+    orderSource: 'web' | 'qr_scan';
+    tableCode?: string;
   }) => void;
 }
-
-/** Deterministic crisp SVG QR visual encoding the order total & PromptPay ID */
-const PromptPayQrSvg: React.FC<{ amount: number; promptPayId: string }> = ({
-  amount,
-  promptPayId,
-}) => {
-  const seed = `${promptPayId}-${amount}`;
-  const cells: boolean[] = [];
-  let hash = 2166136261;
-  for (let i = 0; i < seed.length; i++) {
-    hash ^= seed.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  for (let i = 0; i < 21 * 21; i++) {
-    const r = Math.floor(i / 21);
-    const c = i % 21;
-    const isTopLeft = r < 7 && c < 7;
-    const isTopRight = r < 7 && c >= 14;
-    const isBottomLeft = r >= 14 && c < 7;
-    if (isTopLeft || isTopRight || isBottomLeft) {
-      const lr = r >= 14 ? r - 14 : r;
-      const lc = c >= 14 ? c - 14 : c;
-      const border = lr === 0 || lr === 6 || lc === 0 || lc === 6;
-      const center = lr >= 2 && lr <= 4 && lc >= 2 && lc <= 4;
-      cells.push(border || center);
-    } else {
-      hash = Math.imul(hash ^ (i + 17), 16777619);
-      cells.push((hash >>> 0) % 2 === 0);
-    }
-  }
-
-  return (
-    <svg
-      viewBox="0 0 21 21"
-      className="w-36 h-36 mx-auto bg-white p-2 rounded-xl border border-[#181411]/12"
-      role="img"
-      aria-label={`QR Code ชำระเงินจำนวน ${formatBaht(amount)}`}
-    >
-      {cells.map((filled, idx) => {
-        if (!filled) return null;
-        const x = idx % 21;
-        const y = Math.floor(idx / 21);
-        return <rect key={idx} x={x} y={y} width={1} height={1} fill="#181411" />;
-      })}
-    </svg>
-  );
-};
 
 export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   isOpen,
   items,
   shopInfo,
+  orderContext,
+  onSetOrderContext,
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -82,13 +57,17 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   const [deliveryPhone, setDeliveryPhone] = useState('');
   const [paymentSlipUrl, setPaymentSlipUrl] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [slipError, setSlipError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
+  const isQrScan = orderContext?.orderSource === 'qr_scan';
+  const tableCode = orderContext?.tableCode;
   const summary = calculateCartSummary(items, fulfillmentType);
 
   const handleProceedToQr = () => {
     setValidationError(null);
+    setSlipError(null);
     if (items.length === 0) return;
 
     if (fulfillmentType === 'delivery') {
@@ -100,12 +79,20 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     setStep('qr');
   };
 
-  const handleConfirmPaidAndGoToOrders = () => {
+  const handleConfirmPaidAndSendToBarista = () => {
+    if (!paymentSlipUrl.trim()) {
+      setSlipError('กรุณาแนบสลิปการโอนเงินก่อนยืนยันชำระเงิน เพื่อส่งออร์เดอร์ให้บาริสต้า');
+      return;
+    }
+
+    setSlipError(null);
     onCompleteQrPayment({
       fulfillmentType,
       deliveryAddress: fulfillmentType === 'delivery' ? deliveryAddress.trim() : undefined,
       deliveryPhone: fulfillmentType === 'delivery' ? deliveryPhone.trim() : undefined,
-      paymentSlipUrl: paymentSlipUrl || undefined,
+      paymentSlipUrl: paymentSlipUrl.trim(),
+      orderSource: isQrScan ? 'qr_scan' : 'web',
+      tableCode: fulfillmentType === 'pickup' ? tableCode : undefined,
     });
     setStep('cart');
     setPaymentSlipUrl('');
@@ -128,10 +115,14 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
         <div className="px-6 py-5 border-b border-[#181411]/10 flex items-center justify-between">
           <div>
             <p className="text-xs text-[#B4632A] font-medium">
-              {step === 'cart' ? 'ขั้นตอนที่ 1 / 2 · ตะกร้าสินค้า' : 'ขั้นตอนที่ 2 / 2 · ชำระเงิน QR Code'}
+              {step === 'cart'
+                ? 'ขั้นตอนที่ 1 / 2 · ตะกร้าสินค้า'
+                : 'ขั้นตอนที่ 2 / 2 · ชำระเงิน & แนบสลิป'}
             </p>
             <h2 className="text-lg font-semibold text-[#181411]">
-              {step === 'cart' ? `รายการสั่งซื้อ (${summary.itemCount})` : 'สแกน QR Code เพื่อชำระเงิน'}
+              {step === 'cart'
+                ? `รายการสั่งซื้อ (${summary.itemCount})`
+                : 'สแกน QR และแนบสลิปชำระเงิน'}
             </h2>
           </div>
           <button
@@ -155,7 +146,33 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
             </div>
           ) : step === 'cart' ? (
             <>
-              {/* Fulfillment Switch: Pickup vs Delivery */}
+              {/* Active QR / Table Context Banner */}
+              {isQrScan && (
+                <div className="p-3.5 rounded-xl bg-[#181411] text-[#FAF9F6] flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <QrCode className="w-4 h-4 text-[#D89A6A] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold truncate">
+                        สั่งซื้อผ่านสแกน QR · {tableCode || 'ประจำโต๊ะ'}
+                      </p>
+                      <p className="text-[11px] text-white/70">
+                        ชำระพร้อมสลิป ออร์เดอร์ส่งตรงให้บาริสต้าทันที
+                      </p>
+                    </div>
+                  </div>
+                  {onSetOrderContext && (
+                    <button
+                      type="button"
+                      onClick={() => onSetOrderContext({ orderSource: 'web', tableCode: undefined })}
+                      className="text-[11px] text-[#D89A6A] underline underline-offset-2 shrink-0 cursor-pointer"
+                    >
+                      ล้างโต๊ะ
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Fulfillment Switch: Pickup/Dine-in vs Delivery */}
               <div>
                 <p className="text-xs font-medium text-[#181411] mb-2">รูปแบบการรับสินค้า</p>
                 <div className="grid grid-cols-2 gap-2">
@@ -172,7 +189,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     }`}
                   >
                     <Store className="w-4 h-4 mb-1.5" />
-                    <p className="text-xs font-semibold">รับที่ร้าน (Pickup)</p>
+                    <p className="text-xs font-semibold">ทานที่ร้าน / รับเอง</p>
                     <p
                       className={`text-[11px] mt-0.5 ${
                         fulfillmentType === 'pickup' ? 'text-white/75' : 'text-[#6E6359]'
@@ -206,6 +223,38 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Optional table selector when dining in / pickup */}
+              {fulfillmentType === 'pickup' && onSetOrderContext && (
+                <div>
+                  <label
+                    htmlFor="checkout-table-select"
+                    className="block text-xs font-medium text-[#181411] mb-1.5"
+                  >
+                    หมายเลขโต๊ะสำหรับเสิร์ฟ (ถ้าทานที่ร้าน)
+                  </label>
+                  <select
+                    id="checkout-table-select"
+                    value={tableCode || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (!val) {
+                        onSetOrderContext({ orderSource: 'web', tableCode: undefined });
+                      } else {
+                        onSetOrderContext({ orderSource: 'qr_scan', tableCode: val });
+                      }
+                    }}
+                    className="w-full h-10 px-3 rounded-lg bg-white border border-[#181411]/12 text-xs text-[#181411] focus:outline-none focus:border-[#B4632A]"
+                  >
+                    <option value="">ไม่ระบุโต๊ะ (มารับที่เคาน์เตอร์เอง)</option>
+                    {QR_TABLE_PRESETS.map((t) => (
+                      <option key={t.slug} value={t.code}>
+                        {t.code} — {t.zone}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {/* Delivery details */}
               {fulfillmentType === 'delivery' && (
@@ -259,7 +308,11 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     className="flex gap-3 p-3 rounded-xl bg-white border border-[#181411]/8"
                   >
                     <div className="w-16 h-16 rounded-lg overflow-hidden bg-[#ECE7DF] shrink-0">
-                      <SafeImage src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
+                      <SafeImage
+                        src={item.imageUrl}
+                        alt={item.name}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-start justify-between gap-2">
@@ -308,7 +361,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
               </div>
             </>
           ) : (
-            /* Step 2: Immediate QR Code Payment */
+            /* Step 2: Immediate QR Code Payment + REQUIRED Slip Upload */
             <div className="space-y-5">
               <div className="bg-white rounded-2xl p-6 border border-[#181411]/10 text-center space-y-4">
                 <div className="inline-flex items-center gap-2 text-xs font-medium text-[#B4632A]">
@@ -316,7 +369,10 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   <span>PromptPay QR Payment</span>
                 </div>
 
-                <PromptPayQrSvg amount={summary.total} promptPayId={shopInfo.promptPayId} />
+                <DeterministicQrSvg
+                  value={`${shopInfo.promptPayId}-${summary.total}-${tableCode || 'web'}`}
+                  label={`QR Code ชำระเงินจำนวน ${formatBaht(summary.total)}`}
+                />
 
                 <div className="space-y-1">
                   <p className="text-2xl font-semibold text-[#181411] tabular-nums">
@@ -325,24 +381,39 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   <p className="text-xs text-[#5C534A]">{shopInfo.promptPayAccountName}</p>
                   <p className="text-xs text-[#8A7F74] tabular-nums">
                     พร้อมเพย์: {shopInfo.promptPayId} ·{' '}
-                    {fulfillmentType === 'pickup' ? 'รับที่ร้าน' : 'จัดส่งตามที่อยู่'}
+                    {fulfillmentType === 'delivery'
+                      ? 'จัดส่งตามที่อยู่'
+                      : tableCode
+                        ? `เสิร์ฟที่ ${tableCode}`
+                        : 'รับที่เคาน์เตอร์ร้าน'}
                   </p>
                 </div>
               </div>
 
-              <div className="bg-white rounded-xl p-4 border border-[#181411]/10">
+              <div
+                className={`bg-white rounded-xl p-4 border space-y-2 ${
+                  slipError ? 'border-[#9E2828]' : 'border-[#181411]/10'
+                }`}
+              >
                 <ImageUploadField
-                  label="แนบสลิปการโอนเงิน (ไม่บังคับ)"
+                  label="แนบสลิปการโอนเงิน (จำเป็น *)"
                   value={paymentSlipUrl}
                   folder="payment-slips"
-                  onChange={setPaymentSlipUrl}
+                  onChange={(url) => {
+                    setPaymentSlipUrl(url);
+                    if (url) setSlipError(null);
+                  }}
                 />
+                {slipError && (
+                  <p role="alert" className="text-xs text-[#9E2828] bg-[#FCEEEE] p-2.5 rounded-lg">
+                    {slipError}
+                  </p>
+                )}
               </div>
 
               <div className="p-4 rounded-xl bg-[#F3F0EA] text-xs leading-relaxed text-[#5C534A]">
-                เมื่อโอนเงินผ่าน QR Code เรียบร้อยแล้ว กดปุ่มด้านล่างเพื่อกลับไปยัง
-                <strong> หน้าเมนูคำสั่งซื้อ </strong>
-                และกด <strong>ยืนยันออร์เดอร์</strong> เพื่อออกหมายเลขออร์เดอร์ส่งให้พนักงานทันที
+                เมื่อโอนเงินและ <strong>แนบสลิปเรียบร้อยแล้ว</strong> กดปุ่มยืนยันด้านล่าง
+                คำสั่งซื้อจะถูกส่งตรงไปยังหน้าจอ <strong>คนทำกาแฟ (บาริสต้า)</strong> ทันทีพร้อมเสียงแจ้งเตือน
               </div>
             </div>
           )}
@@ -358,7 +429,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
               </div>
               <div className="flex justify-between text-[#5C534A]">
                 <span>
-                  ค่าจัดส่ง ({fulfillmentType === 'pickup' ? 'รับที่ร้าน' : 'เดลิเวอรี่'})
+                  ค่าจัดส่ง ({fulfillmentType === 'pickup' ? 'ทานที่ร้าน / รับเอง' : 'เดลิเวอรี่'})
                 </span>
                 <span className="tabular-nums">
                   {summary.deliveryFee === 0 ? 'ฟรี' : formatBaht(summary.deliveryFee)}
@@ -376,21 +447,24 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 onClick={handleProceedToQr}
                 className="w-full h-12 rounded-lg bg-[#181411] text-[#FAF9F6] text-sm font-medium hover:bg-[#B4632A] transition-colors inline-flex items-center justify-center gap-2 cursor-pointer"
               >
-                <span>ชำระเงินด้วย QR Code ทันที</span>
+                <span>ชำระเงินด้วย QR Code &amp; แนบสลิป</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             ) : (
               <div className="space-y-2">
                 <button
                   type="button"
-                  onClick={handleConfirmPaidAndGoToOrders}
-                  className="w-full h-12 rounded-lg bg-[#B4632A] text-white text-sm font-medium hover:bg-[#964E1E] transition-colors cursor-pointer"
+                  onClick={handleConfirmPaidAndSendToBarista}
+                  className="w-full h-12 rounded-lg bg-[#B4632A] text-white text-xs sm:text-sm font-medium hover:bg-[#964E1E] transition-colors cursor-pointer"
                 >
-                  โอนเงินแล้ว — ไปหน้าคำสั่งซื้อเพื่อยืนยันออร์เดอร์
+                  ยืนยันชำระเงินพร้อมสลิป — ส่งออร์เดอร์ให้บาริสต้าทันที
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStep('cart')}
+                  onClick={() => {
+                    setStep('cart');
+                    setSlipError(null);
+                  }}
                   className="w-full h-10 rounded-lg border border-[#181411]/15 text-xs font-medium text-[#5C534A] hover:text-[#181411] cursor-pointer"
                 >
                   ย้อนกลับแก้ไขรายการ

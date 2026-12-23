@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, Plus, Search } from 'lucide-react';
+import { Lock, Plus, QrCode, Search } from 'lucide-react';
 import type { CoffeeBeanItem, RoastLevel, UserAccount } from '../types/coffee';
 import { formatBaht } from '../utils/coffeeLogic';
 import { SafeImage } from './SafeImage';
@@ -11,6 +11,8 @@ interface BeansMenuViewProps {
   reducedMotion: boolean;
   onOpenAuth: () => void;
   onAddToCart: (bean: CoffeeBeanItem, grindOption: string) => void;
+  activeTableCode?: string;
+  onOpenQrModal: () => void;
 }
 
 const ROAST_FILTERS: ('ทั้งหมด' | RoastLevel)[] = [
@@ -34,6 +36,8 @@ export const BeansMenuView: React.FC<BeansMenuViewProps> = ({
   reducedMotion,
   onOpenAuth,
   onAddToCart,
+  activeTableCode,
+  onOpenQrModal,
 }) => {
   const [roastFilter, setRoastFilter] = useState<'ทั้งหมด' | RoastLevel>('ทั้งหมด');
   const [searchQuery, setSearchQuery] = useState('');
@@ -95,19 +99,30 @@ export const BeansMenuView: React.FC<BeansMenuViewProps> = ({
             </p>
           </div>
 
-          <div className="relative w-full lg:w-72">
-            <label htmlFor="beans-search" className="sr-only">
-              ค้นหาเมล็ดกาแฟ
-            </label>
-            <Search className="w-4 h-4 text-[#8A7F74] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              id="beans-search"
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ค้นหาแหล่งผลิตหรือสายพันธุ์..."
-              className="w-full h-11 pl-10 pr-4 rounded-lg bg-white border border-[#181411]/12 text-sm text-[#181411] placeholder:text-[#8A7F74] focus:outline-none focus:border-[#B4632A]"
-            />
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
+            <button
+              type="button"
+              onClick={onOpenQrModal}
+              className="h-11 px-4 rounded-lg border border-[#B4632A]/40 bg-white text-[#B4632A] text-xs sm:text-sm font-medium hover:bg-[#B4632A] hover:text-white transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>{activeTableCode ? `QR: ${activeTableCode}` : 'สแกน QR สั่งกาแฟ'}</span>
+            </button>
+
+            <div className="relative w-full sm:w-64 lg:w-72">
+              <label htmlFor="beans-search" className="sr-only">
+                ค้นหาเมล็ดกาแฟ
+              </label>
+              <Search className="w-4 h-4 text-[#8A7F74] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="beans-search"
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ค้นหาแหล่งผลิตหรือสายพันธุ์..."
+                className="w-full h-11 pl-10 pr-4 rounded-lg bg-white border border-[#181411]/12 text-sm text-[#181411] placeholder:text-[#8A7F74] focus:outline-none focus:border-[#B4632A]"
+              />
+            </div>
           </div>
         </div>
 
